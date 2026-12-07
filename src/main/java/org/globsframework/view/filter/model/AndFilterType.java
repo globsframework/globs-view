@@ -29,7 +29,6 @@ public class AndFilterType {
                         () -> NotType.TYPE, () -> GreaterOrEqualType.TYPE, () -> StrictlyGreaterType.TYPE,
                         () -> StrictlyLessType.TYPE, () -> LessOrEqualType.TYPE, () -> ContainsType.TYPE,
                         () -> NotContainsType.TYPE, () -> IsNullType.TYPE, () -> IsNotNullType.TYPE});
-        //        GlobTypeLoaderFactory.create(AndFilterType.class)
         typeBuilder.register(WantedField.class, new WantedField() {
                     public void wanted(Glob filter, Consumer<String> wantedUniqueName) {
                         Arrays.stream(filter.getOrEmpty(filters))

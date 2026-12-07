@@ -28,7 +28,6 @@ public class EqualType {
     public static final StringField value;
 
     static {
-//        GlobTypeLoaderFactory.create(EqualType.class)
         GlobTypeBuilder typeBuilder = GlobTypeBuilderFactory.create("Equal");
         uniqueName = typeBuilder.declareStringField("uniqueName");
         value = typeBuilder.declareStringField("value");
