@@ -12,15 +12,15 @@ import org.globsframework.core.metamodel.fields.StringField;
 import org.globsframework.core.model.Glob;
 import org.globsframework.core.model.MutableGlob;
 import org.globsframework.core.utils.exceptions.ItemNotFound;
-import org.globsframework.http.GlobFile;
+import org.globsframework.http.HttpOutputData;
 import org.globsframework.json.GSonUtils;
 import org.globsframework.view.filter.Filter;
 import org.globsframework.view.filter.model.*;
 import org.globsframework.view.model.*;
 import org.globsframework.view.server.HttpViewServer;
 
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.stream.Collectors;
@@ -466,11 +466,11 @@ public class ViewEngineImplTest extends TestCase {
             appender.add(d2);
             appender.complete();
             Glob viewAsGlob = view.toGlob();
-            Glob result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, false);
+            HttpOutputData result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, false);
 
             String str;
-            try (FileInputStream fileInputStream = new FileInputStream(result.get(GlobFile.file))) {
-                str = new String(fileInputStream.readAllBytes(), StandardCharsets.UTF_8);
+            try (InputStream stream = ((HttpOutputData.KnownSizeStreamHttpOutputData) result).getStream().stream()) {
+                str = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             }
 
             Assert.assertEquals("""
@@ -491,11 +491,11 @@ public class ViewEngineImplTest extends TestCase {
             appender.add(d3);
             appender.complete();
             Glob viewAsGlob = view.toGlob();
-            Glob result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, false);
+            HttpOutputData result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, false);
 
             String str;
-            try (FileInputStream fileInputStream = new FileInputStream(result.get(GlobFile.file))) {
-                str = new String(fileInputStream.readAllBytes(), StandardCharsets.UTF_8);
+            try (InputStream stream = ((HttpOutputData.KnownSizeStreamHttpOutputData) result).getStream().stream()) {
+                str = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             }
 
             Assert.assertEquals("""
@@ -543,11 +543,11 @@ public class ViewEngineImplTest extends TestCase {
         appender.add(d2);
         appender.complete();
         Glob viewAsGlob = view.toGlob();
-        Glob result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, true);
+        HttpOutputData result = HttpViewServer.dumpInCsv(viewRequest, viewAsGlob, true);
 
         String str;
-        try (FileInputStream fileInputStream = new FileInputStream(result.get(GlobFile.file))) {
-            str = new String(fileInputStream.readAllBytes(), StandardCharsets.UTF_8);
+        try (InputStream stream = ((HttpOutputData.KnownSizeStreamHttpOutputData) result).getStream().stream()) {
+            str = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
 
         Assert.assertEquals("""

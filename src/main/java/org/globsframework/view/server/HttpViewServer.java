@@ -17,12 +17,13 @@ import org.globsframework.core.metamodel.fields.StringField;
 import org.globsframework.core.model.Glob;
 import org.globsframework.core.utils.collections.Pair;
 import org.globsframework.csv.ExportBySize;
-import org.globsframework.http.GlobFile;
+import org.globsframework.http.HttpOutputData;
 import org.globsframework.http.HttpServerRegister;
 import org.globsframework.http.HttpTreatment;
 import org.globsframework.http.openapi.model.GlobOpenApi;
 import org.globsframework.http.server.apache.GlobHttpApacheBuilder;
 import org.globsframework.http.server.apache.Server;
+import org.globsframework.json.GSonUtils;
 import org.globsframework.view.*;
 import org.globsframework.view.filter.Filter;
 import org.globsframework.view.model.ViewRequestType;
@@ -85,49 +86,49 @@ public class HttpViewServer {
 
         httpServerRegister.register("/computeView", null)
 //                .setGzipCompress()
-                .post(ViewRequestType.TYPE, ParamType.TYPE, new HttpTreatment() {
-                    public CompletableFuture<Glob> consume(Glob viewRequest, Glob pathParameters, Glob queryParameters) throws Exception {
-                        String source = queryParameters.getNotNull(ParamType.source);
-                        ViewEngine viewEngine = new ViewEngineImpl();
-                        Pair<Long, Source> longGlobPair = sourceCache.get(source);
-                        Source src;
-                        if (longGlobPair != null && System.currentTimeMillis() < longGlobPair.getFirst()) {
-                            src = longGlobPair.getSecond();
-                        } else {
-                            src = dataAccessor.getSource(source);
-                            sourceCache.put(source, Pair.makePair(System.currentTimeMillis() + EXPIRATION, src));
-                        }
-                        Glob dictionary = viewEngine.createDictionary(src.getOutputType());
-                        ViewBuilder viewBuilder = viewEngine.buildView(dictionary, viewRequest);
-                        View view = viewBuilder.createView();
-                        Source optimizedSrc = src; //dataAccessor.getSource(source);
-                        Source.DataConsumer dataConsumer = optimizedSrc.create(view.getAccepter());
-                        final GlobType index = dataConsumer.getIndex();
-                        Filter filter;
-                        if (index != null) {
-                            final Source.IndexFieldRemap indexFieldRemap = dataConsumer.getIndexRemap();
-                            filter = view.getIndexFilter(index, indexFieldRemap);
-                        } else {
-                            filter = null;
-                        }
-
-                        View.Append appender = view.getAppender(dataConsumer.getOutputType());
-                        if (appender == null) {
-                            return CompletableFuture.completedFuture(null);
-                        }
-                        try {
-                            dataConsumer.getAll(appender::add, filter);
-                        } catch (TooManyNodeException e) {
-                            LOGGER.error("Too many node for request");
-                            return CompletableFuture.failedFuture(e);
-                        }
-                        appender.complete();
-                        Glob value = view.toGlob();
-                        if (queryParameters.get(ParamType.outputType, "json").equals("csv")) {
-                            return CompletableFuture.completedFuture(dumpInCsv(viewRequest, value, queryParameters.get(ParamType.leafOnly, false)));
-                        }
-                        return CompletableFuture.completedFuture(value);
+                .postBin(ParamType.TYPE, null, (body, url, queryParameters, headerType) -> {
+                    Glob viewRequest = GSonUtils.decode(new InputStreamReader(body.asStream().stream(), StandardCharsets.UTF_8),
+                            ViewRequestType.TYPE);
+                    String source = queryParameters.getNotNull(ParamType.source);
+                    ViewEngine viewEngine = new ViewEngineImpl();
+                    Pair<Long, Source> longGlobPair = sourceCache.get(source);
+                    Source src;
+                    if (longGlobPair != null && System.currentTimeMillis() < longGlobPair.getFirst()) {
+                        src = longGlobPair.getSecond();
+                    } else {
+                        src = dataAccessor.getSource(source);
+                        sourceCache.put(source, Pair.makePair(System.currentTimeMillis() + EXPIRATION, src));
                     }
+                    Glob dictionary = viewEngine.createDictionary(src.getOutputType());
+                    ViewBuilder viewBuilder = viewEngine.buildView(dictionary, viewRequest);
+                    View view = viewBuilder.createView();
+                    Source optimizedSrc = src; //dataAccessor.getSource(source);
+                    Source.DataConsumer dataConsumer = optimizedSrc.create(view.getAccepter());
+                    final GlobType index = dataConsumer.getIndex();
+                    Filter filter;
+                    if (index != null) {
+                        final Source.IndexFieldRemap indexFieldRemap = dataConsumer.getIndexRemap();
+                        filter = view.getIndexFilter(index, indexFieldRemap);
+                    } else {
+                        filter = null;
+                    }
+
+                    View.Append appender = view.getAppender(dataConsumer.getOutputType());
+                    if (appender == null) {
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    try {
+                        dataConsumer.getAll(appender::add, filter);
+                    } catch (TooManyNodeException e) {
+                        LOGGER.error("Too many node for request");
+                        return CompletableFuture.failedFuture(e);
+                    }
+                    appender.complete();
+                    Glob value = view.toGlob();
+                    if (queryParameters.get(ParamType.outputType, "json").equals("csv")) {
+                        return CompletableFuture.completedFuture(dumpInCsv(viewRequest, value, queryParameters.get(ParamType.leafOnly, false)));
+                    }
+                    return CompletableFuture.completedFuture(HttpOutputData.asGlob(value));
                 });
 
         H2ServerBootstrap h2ServerBootstrap = H2ServerBootstrap.bootstrap()
@@ -144,20 +145,18 @@ public class HttpViewServer {
         LOGGER.info("http port : " + port);
     }
 
-    public static Glob dumpInCsv(Glob request, Glob root, boolean leafOnly) throws IOException {
+    public static HttpOutputData dumpInCsv(Glob request, Glob root, boolean leafOnly) throws IOException {
         Path content = Files.createTempFile("viewContent", ".csv");
         File file = content.toFile();
+        // the stream API has no removeWhenDelivered, and the server never closes the response stream
+        file.deleteOnExit();
         FileOutputStream fileOutputStream = FileUtils.openOutputStream(file);
         Writer writer = new BufferedWriter(new OutputStreamWriter(fileOutputStream, StandardCharsets.UTF_8));
         ExportBySize exportBySize = new ExportBySize();
         exportBySize.withSeparator(';');
         CsvExporter.toCsv(request, root, leafOnly, new ExportBySize.LineWriterToWriter(writer), exportBySize, true);
         writer.close();
-        return GlobFile.TYPE.instantiate()
-                .set(GlobFile.removeWhenDelivered, true)
-                .set(GlobFile.mimeType, "text/csv")
-                .set(GlobFile.file, file.getAbsolutePath());
-
+        return HttpOutputData.asStream(Files.newInputStream(content), Files.size(content), "text/csv; charset=UTF-8");
     }
 
     public int getPort() {
